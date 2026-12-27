@@ -1,5 +1,6 @@
 package com.github.spynets.speler.tiled;
 
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -66,38 +67,69 @@ public class LevelLoader {
 
             if (layer instanceof TileLayer) {
                 TileLayer tiled = (TileLayer)layer;
+
+                int tilePixelW = map.getTileWidth();
+                int tilePixelH = map.getTileHeight();
+                int layerPixelW = map.getWidth() * tilePixelW;
+                int layerPixelH = map.getHeight() * tilePixelH;
+                BufferedImage composite = new BufferedImage(layerPixelW, layerPixelH, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D compositeGraphics = composite.createGraphics();
+                boolean hasStaticTiles = false;
+                List<AnimatedTilePlacement> animatedPlacements = new ArrayList<>();
+
                 for(int y = 0; y < map.getHeight(); y ++ ){
                     for(int x = 0; x < map.getWidth(); x ++ ){
                         Tile tile = tiled.getTileAt(x, y);
                         if(tile == null) continue;
 
-                        GameObject ob = new GameObject(game.getEcs());
-
-                        SpriteComponent spriteComponent = new SpriteComponent();
-                        spriteComponent.order = false;
-                        ob.addComponent(spriteComponent);
-
                         Animation animation = animationOf(tile);
                         if (animation != null) {
-                            ob.addComponent(animationFor(tile, animation, spriteComponent));
-                        } else {
-                            spriteComponent.image = spriteFor(tile);
+                            // Animated tiles cannot be baked into a static image;
+                            // keep them as individual entities on top of the layer.
+                            animatedPlacements.add(new AnimatedTilePlacement(x, y, tile, animation));
+                            continue;
                         }
 
-
-                        ob.transform.worldScale = new Vector2(TILE_WORLD_SIZE, TILE_WORLD_SIZE);
-                        // The renderer draws a sprite centred on its position, so
-                        // place the tile at the centre of its cell and run it
-                        // through the same transform the object layers use. Using
-                        // the grid index alone put every tile half a tile up and
-                        // left of the objects, and map.getWidth()/2 truncated on
-                        // odd sized maps for another half tile on top.
-                        ob.transform.position = tiledToWorld(
-                                (x + 0.5f) * map.getTileWidth(),
-                                (y + 0.5f) * map.getTileHeight(),
-                                map
-                            ).multiply(new Vector2(1,-1));
+                        BufferedImage tileImage = tile.getImage();
+                        if (tileImage == null) {
+                            throw new IllegalStateException("Tile " + tile.getId() + " has no image");
+                        }
+                        compositeGraphics.drawImage(tileImage,
+                                x * tilePixelW, y * tilePixelH,
+                                tilePixelW, tilePixelH, null);
+                        hasStaticTiles = true;
                     }
+                }
+                compositeGraphics.dispose();
+
+                // One entity for the whole static layer. Its cell grid is centred
+                // on the map origin, matching the per-tile coordinates used before.
+                if (hasStaticTiles) {
+                    GameObject layerObject = new GameObject(game.getEcs());
+                    SpriteComponent spriteComponent = new SpriteComponent();
+                    spriteComponent.order = false;
+                    spriteComponent.image = ResourceManager.registerImage(composite);
+                    layerObject.addComponent(spriteComponent);
+                    layerObject.transform.position = new Vector2(0, 0);
+                    layerObject.transform.worldScale = new Vector2(
+                            map.getWidth() * TILE_WORLD_SIZE,
+                            map.getHeight() * TILE_WORLD_SIZE);
+                }
+
+                // Added after the baked layer so animated tiles draw on top of it.
+                for (AnimatedTilePlacement p : animatedPlacements) {
+                    GameObject ob = new GameObject(game.getEcs());
+                    SpriteComponent spriteComponent = new SpriteComponent();
+                    spriteComponent.order = false;
+                    ob.addComponent(spriteComponent);
+                    ob.addComponent(animationFor(p.tile, p.animation, spriteComponent));
+
+                    ob.transform.worldScale = new Vector2(TILE_WORLD_SIZE, TILE_WORLD_SIZE);
+                    ob.transform.position = tiledToWorld(
+                            (p.x + 0.5f) * tilePixelW,
+                            (p.y + 0.5f) * tilePixelH,
+                            map
+                        ).multiply(new Vector2(1,-1));
                 }
             }
             else if (layer instanceof ObjectGroup) {
@@ -219,6 +251,20 @@ public class LevelLoader {
         already sliced the tile out of its tileset image, so the bitmap only
         needs registering.
      **/
+    private static final class AnimatedTilePlacement {
+        final int x;
+        final int y;
+        final Tile tile;
+        final Animation animation;
+
+        AnimatedTilePlacement(int x, int y, Tile tile, Animation animation) {
+            this.x = x;
+            this.y = y;
+            this.tile = tile;
+            this.animation = animation;
+        }
+    }
+
     private String spriteFor(Tile tile) throws Exception {
         String key = spriteKeys.get(tile);
         if (key == null) {
