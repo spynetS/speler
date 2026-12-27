@@ -19,36 +19,53 @@ public class UiRenderSystem implements RenderSystem {
 				// UI entities live in screen space: position is the screen point,
 				// worldScale is the authored pixel size on roots, and rotation is
 				// local rotation. Parent/world transforms are deliberately ignored.
-				List<UUID> ordered = new ArrayList<>(ecs.getEntities());
-				ordered.sort(Comparator.comparingInt(id -> uiOrder(ecs, id)));
-
-				for (UUID id : ordered) {
-            Transform t = ecs.getComponent(id, Transform.class);
+				// Collect only actual UI entities and compute their order once so
+				// worlds with thousands of non-UI entities are not sorted every frame.
+				List<UiDrawable> drawables = new ArrayList<>();
+				for (UUID id : ecs.getEntities()) {
+						Transform t = ecs.getComponent(id, Transform.class);
 						if (t == null) continue;
 
 						TextElement te = ecs.getComponent(id, TextElement.class);
-            SpriteUiComponent suc = ecs.getComponent(id, SpriteUiComponent.class);
+						SpriteUiComponent suc = ecs.getComponent(id, SpriteUiComponent.class);
+						if (te == null && suc == null) continue;
 
+						int order = 0;
+						if (te != null) order = Math.max(order, te.order);
+						if (suc != null) order = Math.max(order, suc.order);
+						drawables.add(new UiDrawable(order, t, te, suc));
+				}
+
+				// List.sort is stable, so equal orders keep entity insertion order.
+				drawables.sort(Comparator.comparingInt(d -> d.order));
+
+				for (UiDrawable d : drawables) {
+            SpriteUiComponent suc = d.sprite;
             if (suc != null && suc.image != null && !suc.image.isEmpty()) {
-                Vector2 pos = suc.offset == null ? t.position : t.position.add(suc.offset);
-                renderer.drawUISprite(suc.image, pos, t.worldScale, t.rotation, suc.inverted);
+                Vector2 pos = suc.offset == null ? d.transform.position : d.transform.position.add(suc.offset);
+                renderer.drawUISprite(suc.image, pos, d.transform.worldScale, d.transform.rotation, suc.inverted);
             }
 
-            if (te != null && te.text != null)
-                renderer.drawUIText(te.text, t.position, te.fontSize, te.color);
+            if (d.text != null && d.text.text != null)
+                renderer.drawUIText(d.text.text, d.transform.position, d.text.fontSize, d.text.color);
 				}
 
 				renderer.endUI();
 				renderer.end();
 		}
 
-		private int uiOrder(ECS ecs, UUID id) {
-				TextElement te = ecs.getComponent(id, TextElement.class);
-				SpriteUiComponent suc = ecs.getComponent(id, SpriteUiComponent.class);
-				int order = Integer.MIN_VALUE;
-				if (te != null) order = Math.max(order, te.order);
-				if (suc != null) order = Math.max(order, suc.order);
-				return order == Integer.MIN_VALUE ? 0 : order;
+		private static final class UiDrawable {
+				final int order;
+				final Transform transform;
+				final TextElement text;
+				final SpriteUiComponent sprite;
+
+				UiDrawable(int order, Transform transform, TextElement text, SpriteUiComponent sprite) {
+						this.order = order;
+						this.transform = transform;
+						this.text = text;
+						this.sprite = sprite;
+				}
 		}
 		
 }

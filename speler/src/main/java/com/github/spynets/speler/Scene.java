@@ -20,6 +20,14 @@ public class Scene implements SerializableComponent {
 		protected RenderSystem uiRenderSystem = new UiRenderSystem();
 
 		protected Renderer renderer;
+
+		// Guards ECS/state access between the game thread (update) and the
+		// Swing EDT (render). See Game.update() and Scene.render().
+		private final Object renderLock = new Object();
+
+		public Object getRenderLock() {
+				return renderLock;
+		}
 		
 		public Scene(ECS ecs) {
 				this.ecs = ecs;
@@ -35,14 +43,16 @@ public class Scene implements SerializableComponent {
 		}
 		
 		public void render(int w, int h) throws Exception {
-				if(renderer != null && renderSystem != null && uiRenderSystem != null){
-						renderSystem.render(ecs, renderer, w,h);
-						uiRenderSystem.render(ecs, renderer, w,h);
-				}else if (renderer == null) {
-						throw new Exception("No renderer has been set in the scene");
+				synchronized (renderLock) {
+						if(renderer != null && renderSystem != null && uiRenderSystem != null){
+								renderSystem.render(ecs, renderer, w,h);
+								uiRenderSystem.render(ecs, renderer, w,h);
+						}else if (renderer == null) {
+								throw new Exception("No renderer has been set in the scene");
+						}
+						Input.resetMousePressed();
+						Input.resetScrollValue();
 				}
-				Input.resetMousePressed();
-				Input.resetScrollValue();
 		}
 
 		
