@@ -41,16 +41,18 @@ public interface Renderer {
 
     void beginUI();
 
-    void drawUISprite(
-            String imageId,
-            Vector2 screenPosition,
-            Vector2 size
+    void drawUISprite(String imageId,
+                      Vector2 screenPosition,
+                      Vector2 size,
+                      float rot,
+                      boolean flipX
     );
 
     void drawUIText(
             String text,
             Vector2 screenPosition,
-            float fontSize
+            float fontSize,
+            Color color
     );
 
     void drawUIRect(

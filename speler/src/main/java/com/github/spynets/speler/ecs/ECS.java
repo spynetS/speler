@@ -15,6 +15,9 @@ import com.github.spynets.speler.ecs.components.ParentComponent;
 import com.github.spynets.speler.ecs.listeners.EntityListener;
 
 
+// TODO add a check for components to see if its and instance of Component interface
+
+
 public class ECS implements SerializableComponent {
     public Map<UUID, Map<Class<?>, Component>> components = new HashMap<>();
     public List<UUID> entities = new ArrayList<>();
@@ -27,7 +30,7 @@ public class ECS implements SerializableComponent {
         commandQueue.add(createFn);
     }
 
-    // Call this at the END of your game loop, after all systems have updated
+    // Calls at the END of your game loop, after all systems have updated
     public void flushCommandQueue() {
         for (Runnable cmd : commandQueue) {
             cmd.run();
@@ -90,20 +93,22 @@ public class ECS implements SerializableComponent {
 
 		public void removeEntity(UUID id) {
         queueEntity(()->{
-                for (UUID uid : entities) {
-                    if (uid.equals(id))
-                        continue;
-                    ParentComponent p = getComponent(uid, ParentComponent.class);
+                // TODO fix so we remove the components
+                // with the code under the engine crashes on a delete
+                // for (UUID uid : entities) {
+                //     if (uid.equals(id))
+                //         continue;
+                //     ParentComponent p = getComponent(uid, ParentComponent.class);
 
-                    if(p != null && p.parentId.equals(id))
-                        removeEntity(uid);
-                }
+                //     if(p != null && p.parentId.equals(id))
+                //         removeEntity(uid);
+                // }
 		
-                List<Component> components = getComponents(id);
-                for (Component comp : components) {
-                    for(EntityListener listener: listeners) listener.onComponentRemoved(id, comp);
-                    removeComponent(id, comp.getClass());
-                }				
+                // List<Component> components = getComponents(id);
+                // for (Component comp : components) {
+                //     for(EntityListener listener: listeners) listener.onComponentRemoved(id, comp);
+                //     removeComponent(id, comp.getClass());
+                // }				
                 entities.remove(id);
             });
 		}

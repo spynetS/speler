@@ -111,17 +111,35 @@ public class SwingRenderer implements Renderer {
 	}
 
 	@Override
-	public void drawUISprite(String imageId, Vector2 screenPosition, Vector2 size) {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'drawUISprite'");
+	public void drawUISprite(String imageId, Vector2 screenPosition, Vector2 size, float rot, boolean flipX) {
+      BufferedImage img = ResourceManager.getImage(imageId);
+
+      int x = (int)screenPosition.getX();
+      int y = (int)screenPosition.getY();
+      int w = (int)size.getX();
+      int h = (int)size.getY();
+
+      if (flipX) w = -w;
+
+      AffineTransform old = g.getTransform();
+      //System.out.println(size);
+      g.translate(x, y);
+      g.rotate(Math.toRadians(rot));
+      g.drawImage(img, -w / 2, -h / 2, w, h, null);
+      //			g.drawString(text, screenPosition.getX(), screenPosition.getY());
+
+      g.setTransform(old);
 	}
 
 	@Override
-	public void drawUIText(String text, Vector2 screenPosition, float fontSize) {
+	public void drawUIText(String text, Vector2 screenPosition, float fontSize, Color color) {
 			Font old = g.getFont();
+      Color oldc = g.getColor();
+      g.setColor(color);
 			g.setFont(new Font("Arial", 0, (int)fontSize));
 			g.drawString(text, screenPosition.getX(), screenPosition.getY());
 			g.setFont(old);
+      g.setColor(oldc);
 	}
 
 	@Override
