@@ -19,36 +19,32 @@ public class SpriteRenderSystem implements RenderSystem {
 
         renderer.begin(w, h);
 
+        // Find and position the camera before drawing anything, then snap it to
+        // the screen pixel grid once for the whole frame. Rounding every sprite
+        // against a fractional camera made their relative positions shimmer as
+        // the camera moved.
+        Camera camera = findActiveCamera(ecs);
+        active_camera = camera;
+        if (active_camera == null) {
+            renderer.end();
+            return;
+        }
+
+        int mouseX = (int) Input.getMousePositionOnCanvas().getX();
+        int mouseY = (int) Input.getMousePositionOnCanvas().getY();
+        Input.setMousePosition(new Vector2(
+                active_camera.screenToWorldX(mouseX, (int) renderer.getWindowSize().getX()),
+                active_camera.screenToWorldY(mouseY, (int) renderer.getWindowSize().getY())));
+
         List<UUID> ordered = new ArrayList<>();
 
         for (UUID id : ecs.getEntities()) {
-
-            Camera camera = ecs.getComponent(id, Camera.class);
-
-            if (camera != null) active_camera = camera;
-            if (active_camera == null) continue;
-
-
-            int x = (int)Input.getMousePositionOnCanvas().getX();
-						int y = (int)Input.getMousePositionOnCanvas().getY();
-
-
-            Input.setMousePosition(new Vector2(active_camera.screenToWorldX(x, (int)renderer.getWindowSize().getX()),
-																							 active_camera.screenToWorldY(y, (int)renderer.getWindowSize().getY())));
-
-
             Transform t = ecs.getComponent(id, Transform.class);
+            if (t == null) continue;
+
             SpriteComponent sprite = ecs.getComponent(id, SpriteComponent.class);
             Renderable r = ecs.getComponent(id, Renderable.class);
             ColliderComponent cp = ecs.getComponent(id, ColliderComponent.class);
-
-            if (t == null) continue;
-
-            if (camera != null) {
-                camera.x = t.worldPosition.getX();
-                camera.y = t.worldPosition.getY();
-            }
-
 
             if (sprite != null) {
                 if (sprite.order) ordered.add(id);
@@ -67,7 +63,7 @@ public class SpriteRenderSystem implements RenderSystem {
 
             if (cp != null) {
                 renderer.drawRect(
-                                  active_camera,
+                        active_camera,
                         t.worldPosition,
                         t.worldScale.add(new Vector2(cp.width, cp.height)),
                         t.worldRotation,
@@ -84,6 +80,23 @@ public class SpriteRenderSystem implements RenderSystem {
             draw(id, ecs, renderer);
 
         renderer.end();
+    }
+
+    private Camera findActiveCamera(ECS ecs) {
+        Camera camera = null;
+        for (UUID id : ecs.getEntities()) {
+            Camera c = ecs.getComponent(id, Camera.class);
+            if (c == null) continue;
+
+            camera = c;
+            Transform t = ecs.getComponent(id, Transform.class);
+            if (t != null) {
+                camera.x = t.worldPosition.getX();
+                camera.y = t.worldPosition.getY();
+            }
+            camera.snapToPixelGrid();
+        }
+        return camera;
     }
 
     private void draw(

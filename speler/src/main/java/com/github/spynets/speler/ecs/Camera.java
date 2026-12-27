@@ -56,6 +56,7 @@ public class Camera implements Component, SerializableComponent {
     
     // Alternative: Snap camera to pixel grid (use this if you still see gaps)
     public void snapToPixelGrid() {
+        if (zoom == 0) return;
         this.x = Math.round(this.x * zoom) / zoom;
         this.y = Math.round(this.y * zoom) / zoom;
     }
