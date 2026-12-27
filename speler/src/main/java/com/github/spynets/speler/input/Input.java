@@ -5,6 +5,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Input class adapter to work with both Swing and GLFW/OpenGL
@@ -15,6 +16,11 @@ public class Input {
     // Written by the Swing EDT, read by the game thread. Concurrent sets and
     // volatile snapshots keep those accesses safe without a shared lock.
     private static final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
+    // Key-down transitions queued by the EDT, drained into pressedThisTick at
+    // the start of each game update so isKeyPressed fires once per press even
+    // if the press and release both happen between two updates.
+    private static final ConcurrentLinkedQueue<Integer> pendingPresses = new ConcurrentLinkedQueue<>();
+    private static final Set<Integer> pressedThisTick = ConcurrentHashMap.newKeySet();
     private static final Set<Integer> pressedMouseButtons = ConcurrentHashMap.newKeySet();
     private static volatile Vector2 mousePosition = new Vector2(0, 0);
     private static volatile Vector2 mousePositionOnCanvas = new Vector2(0, 0);
@@ -23,7 +29,11 @@ public class Input {
 
     // GLFW key codes - add these methods to handle GLFW input
     public static void addKey(int glfwKeyCode) {
-        pressedKeys.add(glfwKeyCode);
+        // Only a real up->down transition counts as a press; OS key-repeat
+        // events fire keyPressed again while the key is already held.
+        if (pressedKeys.add(glfwKeyCode)) {
+            pendingPresses.add(glfwKeyCode);
+        }
     }
 
     public static void removeKey(int glfwKeyCode) {
@@ -46,11 +56,11 @@ public class Input {
 
     // Existing Swing methods - keep these for backward compatibility
     public static void addKey(KeyEvent e) {
-        pressedKeys.add(e.getKeyCode());
+        addKey(e.getKeyCode());
     }
 
     public static void removeKey(KeyEvent e) {
-        pressedKeys.remove(e.getKeyCode());
+        removeKey(e.getKeyCode());
     }
 
     public static void addMouseButton(MouseEvent e) {
@@ -98,10 +108,21 @@ public class Input {
         scrollValue = 0;
     }
 
+    /** Call once at the start of each game update to latch key presses. */
+    public static void beginFrame() {
+        pressedThisTick.clear();
+        Integer code;
+        while ((code = pendingPresses.poll()) != null) {
+            pressedThisTick.add(code);
+        }
+    }
+
+    /** True only on the update tick where the key transitioned from up to down. */
     public static boolean isKeyPressed(int keyCode) {
-        return pressedKeys.contains(keyCode);
+        return pressedThisTick.contains(keyCode);
     }
     
+    /** True while the key is held down. */
     public static boolean isKeyDown(int keyCode) {
         return pressedKeys.contains(keyCode);
     }

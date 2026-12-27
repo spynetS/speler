@@ -5,6 +5,7 @@ import com.github.spynets.speler.ecs.*;
 import com.github.spynets.speler.ecs.systems.*;
 import com.github.spynets.speler.resources.*;
 import com.github.spynets.speler.resources.ResourceManager.Sprite;
+import com.github.spynets.speler.input.Input;
 
 
 public class Game implements Runnable {
@@ -111,6 +112,7 @@ public class Game implements Runnable {
     
 		
     protected void update(double delta) {
+				Input.beginFrame();
 				// Rendering happens on the Swing EDT inside Scene.render(). Share
 				// the scene lock so update and render never touch the ECS at the
 				// same time, without giving up Swing's accelerated drawing path.
