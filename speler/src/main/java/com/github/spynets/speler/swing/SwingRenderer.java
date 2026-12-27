@@ -45,20 +45,25 @@ public class SwingRenderer implements Renderer {
             Vector2 scale,
             boolean flipX
     ) {
+        if (imageId == null) return;
         BufferedImage img = ResourceManager.getImage(imageId);
+        if (img == null) return;
 
         // Round to whole pixels to prevent gaps between tiles
         int x = Math.round(camera.worldToScreenX(pos.getX(), screenW));
         int y = Math.round(camera.worldToScreenY(pos.getY(), screenH));
-        int w = Math.round(camera.worldToScreenSize((int) scale.getX()));
-        int h = Math.round(camera.worldToScreenSize((int) scale.getY()));
+        int w = Math.round(camera.worldToScreenSize(scale.getX()));
+        int h = Math.round(camera.worldToScreenSize(scale.getY()));
 
-        if (flipX) w = -w;
+        boolean flip = flipX;
+        if (w < 0) { w = -w; flip = !flip; }
+        if (h < 0) { h = -h; }
 
         AffineTransform old = g.getTransform();
 
         g.translate(x, y);
         g.rotate(Math.toRadians(rot));
+        if (flip) g.scale(-1, 1);
         g.drawImage(img, -w / 2, -h / 2, w, h, null);
 
         g.setTransform(old);
@@ -68,9 +73,11 @@ public class SwingRenderer implements Renderer {
     public void drawRect(Camera camera, Vector2 position, Vector2 size, float rotationDeg, Color color) {
         int x = Math.round(camera.worldToScreenX(position.getX(), screenW));
         int y = Math.round(camera.worldToScreenY(position.getY(), screenH));
-        int w = Math.round(camera.worldToScreenSize((int) size.getX()));
-        int h = Math.round(camera.worldToScreenSize((int) size.getY()));
+        int w = Math.round(camera.worldToScreenSize(size.getX()));
+        int h = Math.round(camera.worldToScreenSize(size.getY()));
 
+        Color oldColor = g.getColor();
+        if (color != null) g.setColor(color);
         AffineTransform old = g.getTransform();
 
         g.translate(x, y);
@@ -78,6 +85,7 @@ public class SwingRenderer implements Renderer {
         g.drawRect(-w / 2, -h / 2, w, h);
 
         g.setTransform(old);
+        g.setColor(oldColor);
     }
 
 
@@ -86,9 +94,11 @@ public class SwingRenderer implements Renderer {
         // Round to whole pixels to prevent gaps
         int x = Math.round(camera.worldToScreenX(pos.getX(), screenW));
         int y = Math.round(camera.worldToScreenY(pos.getY(), screenH));
-        int w = Math.round(camera.worldToScreenSize((int) size.getX()));
-        int h = Math.round(camera.worldToScreenSize((int) size.getY()));
+        int w = Math.round(camera.worldToScreenSize(size.getX()));
+        int h = Math.round(camera.worldToScreenSize(size.getY()));
 
+        Color oldColor = g.getColor();
+        if (color != null) g.setColor(color);
         AffineTransform old = g.getTransform();
 
         g.translate(x, y);
@@ -96,6 +106,7 @@ public class SwingRenderer implements Renderer {
         g.fillRect(-w / 2, -h / 2, w, h);
 
         g.setTransform(old);
+        g.setColor(oldColor);
     }
 
     public void setGraphics(Graphics2D g) {
@@ -112,31 +123,36 @@ public class SwingRenderer implements Renderer {
 
 	@Override
 	public void drawUISprite(String imageId, Vector2 screenPosition, Vector2 size, float rot, boolean flipX) {
+      if (imageId == null) return;
       BufferedImage img = ResourceManager.getImage(imageId);
+      if (img == null) return;
 
-      int x = (int)screenPosition.getX();
-      int y = (int)screenPosition.getY();
-      int w = (int)size.getX();
-      int h = (int)size.getY();
+      int x = Math.round(screenPosition.getX());
+      int y = Math.round(screenPosition.getY());
+      int w = Math.round(size.getX());
+      int h = Math.round(size.getY());
 
-      if (flipX) w = -w;
+      boolean flip = flipX;
+      if (w < 0) { w = -w; flip = !flip; }
+      if (h < 0) { h = -h; }
+      if (w == 0 || h == 0) return;
 
       AffineTransform old = g.getTransform();
-      //System.out.println(size);
       g.translate(x, y);
       g.rotate(Math.toRadians(rot));
+      if (flip) g.scale(-1, 1);
       g.drawImage(img, -w / 2, -h / 2, w, h, null);
-      //			g.drawString(text, screenPosition.getX(), screenPosition.getY());
 
       g.setTransform(old);
 	}
 
 	@Override
 	public void drawUIText(String text, Vector2 screenPosition, float fontSize, Color color) {
+			if (text == null) return;
 			Font old = g.getFont();
       Color oldc = g.getColor();
-      g.setColor(color);
-			g.setFont(new Font("Arial", 0, (int)fontSize));
+      if (color != null) g.setColor(color);
+			g.setFont(new Font("Arial", Font.PLAIN, Math.max(1, (int)fontSize)));
 			g.drawString(text, screenPosition.getX(), screenPosition.getY());
 			g.setFont(old);
       g.setColor(oldc);
@@ -144,8 +160,27 @@ public class SwingRenderer implements Renderer {
 
 	@Override
 	public void drawUIRect(Vector2 screenPosition, Vector2 size) {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'drawUIRect'");
+		drawUIRect(screenPosition, size, 0f, null);
+	}
+
+	@Override
+	public void drawUIRect(Vector2 screenPosition, Vector2 size, float rotationDeg, Color color) {
+		int x = Math.round(screenPosition.getX());
+		int y = Math.round(screenPosition.getY());
+		int w = Math.abs(Math.round(size.getX()));
+		int h = Math.abs(Math.round(size.getY()));
+		if (w == 0 || h == 0) return;
+
+		Color oldColor = g.getColor();
+		if (color != null) g.setColor(color);
+		AffineTransform old = g.getTransform();
+
+		g.translate(x, y);
+		g.rotate(Math.toRadians(rotationDeg));
+		g.fillRect(-w / 2, -h / 2, w, h);
+
+		g.setTransform(old);
+		g.setColor(oldColor);
 	}
 
 	@Override

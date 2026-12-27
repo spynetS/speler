@@ -42,6 +42,7 @@ public class Scene implements SerializableComponent {
 						throw new Exception("No renderer has been set in the scene");
 				}
 				Input.resetMousePressed();
+				Input.resetScrollValue();
 		}
 
 		

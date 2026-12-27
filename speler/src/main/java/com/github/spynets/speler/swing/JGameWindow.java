@@ -6,11 +6,14 @@ import com.github.spynets.speler.Vector2;
 import com.github.spynets.speler.input.Input;
 import com.github.spynets.speler.debug.DebugInfo;
 
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Toolkit;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -37,12 +40,12 @@ public class JGameWindow extends JFrame implements GameWindow
 				super("example");
 				setSize(800, 600);
 				setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-				setVisible(true);
 				gamePanel = new GamePanel(null);
 				gamePanel.setBackground(new Color(40, 125, 255));
 				gamePanel.initInput();
 				gamePanel.setDoubleBuffered(true); // helps prevent flickering
 				add(gamePanel,BorderLayout.CENTER);
+				setVisible(true);
 		}
 
 		@Override
@@ -52,14 +55,29 @@ public class JGameWindow extends JFrame implements GameWindow
 
 		@Override
 		public void renderWindow() {
-				this.validate();
-				gamePanel.validate();
+				// Repaint is safe to call from any thread; the panel only draws
+				// the snapshot handed to it by presentFrame().
 				gamePanel.repaint();
 		}
 
     public void renderDebug(DebugInfo info) {
         gamePanel.info = info;
     }
+
+		@Override
+		public int getViewportWidth() {
+				return gamePanel.viewportWidth;
+		}
+
+		@Override
+		public int getViewportHeight() {
+				return gamePanel.viewportHeight;
+		}
+
+		@Override
+		public void presentFrame(BufferedImage frame) {
+				gamePanel.presentFrame(frame);
+		}
 
     public void setBlankCursor() {
 
@@ -75,12 +93,44 @@ public class JGameWindow extends JFrame implements GameWindow
 
 		public static class GamePanel extends JPanel {
 
-				Scene myScene;
-        public DebugInfo info;
+				volatile Scene myScene;
+        public volatile DebugInfo info;
 
+				// Guarded by frameLock. The game thread copies into displayBuffer;
+				// the EDT only reads it while holding the same lock.
+				private final Object frameLock = new Object();
+				private BufferedImage displayBuffer;
+
+				volatile int viewportWidth;
+				volatile int viewportHeight;
 
 				public GamePanel(Scene myScene){
 						this.myScene = myScene;
+						addComponentListener(new ComponentAdapter() {
+								@Override
+								public void componentResized(ComponentEvent e) {
+										viewportWidth = getWidth();
+										viewportHeight = getHeight();
+								}
+						});
+				}
+
+				void presentFrame(BufferedImage frame) {
+						synchronized (frameLock) {
+								if (displayBuffer == null
+												|| displayBuffer.getWidth() != frame.getWidth()
+												|| displayBuffer.getHeight() != frame.getHeight()) {
+										displayBuffer = new BufferedImage(frame.getWidth(), frame.getHeight(),
+																										 BufferedImage.TYPE_INT_ARGB);
+								}
+								Graphics2D g2 = displayBuffer.createGraphics();
+								g2.setComposite(AlphaComposite.Clear);
+								g2.fillRect(0, 0, displayBuffer.getWidth(), displayBuffer.getHeight());
+								g2.setComposite(AlphaComposite.SrcOver);
+								g2.drawImage(frame, 0, 0, null);
+								g2.dispose();
+						}
+						repaint();
 				}
 				
 				public void removeInput() {
@@ -89,7 +139,8 @@ public class JGameWindow extends JFrame implements GameWindow
 
 
         private void renderDebug(Graphics2D g) {
-            if (info == null) return;
+            DebugInfo snapshot = info;
+            if (snapshot == null) return;
 
             int x = 10;
             int y = 10;
@@ -110,56 +161,40 @@ public class JGameWindow extends JFrame implements GameWindow
             g.drawString("DEBUG", x + 10, textY);
             textY += lineHeight;
 
-            g.drawString("FPS: " + info.fps(), x + 10, textY);
+            g.drawString("FPS: " + snapshot.fps(), x + 10, textY);
             textY += lineHeight;
 
-            g.drawString("Frame time: " + String.format("%.2f ms", info.frameTime()), x + 10, textY);
+            g.drawString("Frame time: " + String.format("%.2f ms", snapshot.frameTime()), x + 10, textY);
             textY += lineHeight;
 
-            g.drawString("Entities: " + info.entityCount(), x + 10, textY);
+            g.drawString("Entities: " + snapshot.entityCount(), x + 10, textY);
             textY += lineHeight;
 
-            g.drawString("Components: " + info.componentCount(), x + 10, textY);
+            g.drawString("Components: " + snapshot.componentCount(), x + 10, textY);
             textY += lineHeight;
 
-            g.drawString("Systems: " + info.systemCount(), x + 10, textY);
+            g.drawString("Systems: " + snapshot.systemCount(), x + 10, textY);
             textY += lineHeight;
 
             g.drawString("Memory: " + String.format("%.1f MB",
-                                                    info.memoryUsed() / (1024f * 1024f)), x + 10, textY);
+                                                    snapshot.memoryUsed() / (1024f * 1024f)), x + 10, textY);
         }
 
 				@Override
 				protected void paintComponent(Graphics g) {
 						super.paintComponent(g);
 
-						if(myScene == null) return;
-						
-						Toolkit.getDefaultToolkit().sync();
+						Graphics2D graphics2D = (Graphics2D) g;
 
-
-            myScene.getRenderer().setWindowSize(new Vector2(getWidth(), getHeight()));
-
-
-						Graphics2D graphics2D =  (Graphics2D) g;
-
-            // settings
-            // graphics2D.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-						// graphics2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
-						if(myScene.getRenderer() instanceof SwingRenderer){
-								((SwingRenderer)(myScene.getRenderer())).setGraphics(graphics2D);
-								try {
-										myScene.render(getWidth(), getHeight());
-								} catch (Exception e) {
-                    e.printStackTrace();
+						// Only blit the latest snapshot; never touch ECS or renderer state here.
+						synchronized (frameLock) {
+								if (displayBuffer != null) {
+										graphics2D.drawImage(displayBuffer, 0, 0, null);
 								}
-						} else{
-								System.out.println("No SwingRenderer found in Scene");
 						}
             renderDebug(graphics2D);
 
-						Input.resetScrollValue();
+						Toolkit.getDefaultToolkit().sync();
 				}
 
 				

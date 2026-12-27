@@ -2,9 +2,11 @@ package com.github.spynets.speler.ecs;
 
 import java.util.List;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.google.gson.JsonArray;
@@ -32,10 +34,17 @@ public class ECS implements SerializableComponent {
 
     // Calls at the END of your game loop, after all systems have updated
     public void flushCommandQueue() {
-        for (Runnable cmd : commandQueue) {
-            cmd.run();
+        // Commands are allowed to queue more commands (e.g. removing a parent
+        // removes its children). Drain in batches instead of iterating
+        // commandQueue directly so those additions do not cause a
+        // ConcurrentModificationException, and so they are flushed too.
+        while (!commandQueue.isEmpty()) {
+            List<Runnable> batch = new ArrayList<>(commandQueue);
+            commandQueue.clear();
+            for (Runnable cmd : batch) {
+                cmd.run();
+            }
         }
-        commandQueue.clear();
     }
 
     // Create a new entity
@@ -56,8 +65,16 @@ public class ECS implements SerializableComponent {
 		}
 
 		public <T extends Component> void removeComponent(UUID id, Class<T> compClass) {
-        queueEntity(()->{components.get(id).remove(compClass);});
+        queueEntity(()->{
+                Map<Class<?>, Component> entityComponents = components.get(id);
+                if (entityComponents == null) return;
 
+                Component removed = entityComponents.remove(compClass);
+                if (removed == null) return;
+
+                for (EntityListener listener : listeners) listener.onComponentRemoved(id, removed);
+                if (entityComponents.isEmpty()) components.remove(id);
+        });
 		}
 
 
@@ -83,7 +100,10 @@ public class ECS implements SerializableComponent {
 		}
 
 		public List<Component> getComponents(UUID id) {
-				return new LinkedList<Component>(components.get(id).values());
+				Map<Class<?>, Component> entityComponents = components.get(id);
+				if (entityComponents == null)
+						return new LinkedList<>();
+				return new LinkedList<Component>(entityComponents.values());
 		}
 		
     // Get all entities
@@ -92,25 +112,37 @@ public class ECS implements SerializableComponent {
 		}
 
 		public void removeEntity(UUID id) {
-        queueEntity(()->{
-                // TODO fix so we remove the components
-                // with the code under the engine crashes on a delete
-                // for (UUID uid : entities) {
-                //     if (uid.equals(id))
-                //         continue;
-                //     ParentComponent p = getComponent(uid, ParentComponent.class);
+        queueEntity(()->removeEntityImmediate(id, new HashSet<>()));
+		}
 
-                //     if(p != null && p.parentId.equals(id))
-                //         removeEntity(uid);
-                // }
-		
-                // List<Component> components = getComponents(id);
-                // for (Component comp : components) {
-                //     for(EntityListener listener: listeners) listener.onComponentRemoved(id, comp);
-                //     removeComponent(id, comp.getClass());
-                // }				
-                entities.remove(id);
-            });
+		// Removes an entity and its entire subtree directly. Runs inside the
+		// command queue flush, so it must not queue further remove/removeComponent
+		// calls itself.
+		private void removeEntityImmediate(UUID id, Set<UUID> visiting) {
+				if (id == null || !entities.contains(id)) return;
+				// Guard against malformed parent chains that contain a cycle.
+				if (!visiting.add(id)) return;
+
+				// Snapshot children first: recursive removal mutates entities.
+				List<UUID> children = new ArrayList<>();
+				for (UUID uid : entities) {
+						if (uid.equals(id)) continue;
+						ParentComponent p = getComponent(uid, ParentComponent.class);
+						if (p != null && id.equals(p.parentId)) children.add(uid);
+				}
+				for (UUID child : children) {
+						removeEntityImmediate(child, visiting);
+				}
+
+				Map<Class<?>, Component> entityComponents = components.remove(id);
+				if (entityComponents != null) {
+						for (Component comp : new ArrayList<>(entityComponents.values())) {
+								for (EntityListener listener : listeners) listener.onComponentRemoved(id, comp);
+						}
+				}
+
+				entities.remove(id);
+				visiting.remove(id);
 		}
 
 		public void start() {

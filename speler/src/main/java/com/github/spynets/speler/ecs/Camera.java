@@ -37,6 +37,12 @@ public class Camera implements Component, SerializableComponent {
     public int worldToScreenSize(int size) {
         return Math.round(size * zoom);
     }
+
+    // Float-preserving overload so fractional scales are not truncated before
+    // rendering; the renderer rounds to pixels at the end.
+    public float worldToScreenSize(float size) {
+        return size * zoom;
+    }
     
     public void centerOn(Vector2 worldPos, int screenWidth, int screenHeight) {
         // Round camera position to pixel boundaries to prevent sub-pixel gaps

@@ -60,6 +60,15 @@ public interface Renderer {
             Vector2 size
     );
 
+    default void drawUIRect(
+            Vector2 screenPosition,
+            Vector2 size,
+            float rotationDeg,
+            Color color
+    ) {
+        drawUIRect(screenPosition, size);
+    }
+
     void endUI();
 		
 }

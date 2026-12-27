@@ -3,8 +3,8 @@ package com.github.spynets.speler.input;
 import com.github.spynets.speler.Vector2;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Input class adapter to work with both Swing and GLFW/OpenGL
@@ -12,12 +12,14 @@ import java.util.Set;
  */
 public class Input {
     
-    private static Set<Integer> pressedKeys = new HashSet<>();
-    private static Set<Integer> pressedMouseButtons = new HashSet<>();
-    private static Vector2 mousePosition = new Vector2(0, 0);
-    private static Vector2 mousePositionOnCanvas = new Vector2(0, 0);
-    private static float scrollValue = 0;
-    private static int mousePressed = -1;
+    // Written by the Swing EDT, read by the game thread. Concurrent sets and
+    // volatile snapshots keep those accesses safe without a shared lock.
+    private static final Set<Integer> pressedKeys = ConcurrentHashMap.newKeySet();
+    private static final Set<Integer> pressedMouseButtons = ConcurrentHashMap.newKeySet();
+    private static volatile Vector2 mousePosition = new Vector2(0, 0);
+    private static volatile Vector2 mousePositionOnCanvas = new Vector2(0, 0);
+    private static volatile float scrollValue = 0;
+    private static volatile int mousePressed = -1;
 
     // GLFW key codes - add these methods to handle GLFW input
     public static void addKey(int glfwKeyCode) {
@@ -52,12 +54,15 @@ public class Input {
     }
 
     public static void addMouseButton(MouseEvent e) {
-        pressedMouseButtons.add(e.getButton());
+        int button = e.getButton();
+        pressedMouseButtons.add(button);
+        mousePressed = button;
     }
 
     public static void removeMouseButton(MouseEvent e) {
-        pressedMouseButtons.remove(e.getButton());
-
+        int button = e.getButton();
+        pressedMouseButtons.remove(button);
+        if (mousePressed == button) mousePressed = -1;
     }
 
     public static void setMouseEvent(MouseEvent e) {

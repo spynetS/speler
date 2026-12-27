@@ -1,20 +1,33 @@
 package com.github.spynets.speler;
 
+import java.awt.AlphaComposite;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+
 import com.github.spynets.speler.debug.DebugInfo;
 import com.github.spynets.speler.ecs.*;
 import com.github.spynets.speler.ecs.systems.*;
 import com.github.spynets.speler.resources.*;
 import com.github.spynets.speler.resources.ResourceManager.Sprite;
+import com.github.spynets.speler.render.Renderer;
+import com.github.spynets.speler.swing.SwingRenderer;
 
 
 public class Game implements Runnable {
-		private boolean running = true;
+		private volatile boolean running = true;
     private int current_fps = 60;
 
 		protected ResourceManager resourceManager;
 		protected GameWindow window;
-		protected Scene selectedScene;
+		protected volatile Scene selectedScene;
 		protected ECS ecs;
+
+		// Offscreen frame owned by the game thread. Swing only ever receives a
+		// copy, so it never touches the ECS, renderer, or this buffer.
+		private BufferedImage frameBuffer;
+		private Graphics2D frameGraphics;
+		private int frameWidth;
+		private int frameHeight;
 
 		public Game(GameWindow window) {
 			init(window, null);
@@ -115,8 +128,6 @@ public class Game implements Runnable {
     }
 
 		protected void render() {
-				getWindow().renderWindow();
-
         Runtime runtime = Runtime.getRuntime();
 
         long usedMemory = runtime.totalMemory() - runtime.freeMemory();
@@ -131,7 +142,43 @@ public class Game implements Runnable {
                                               0,
                                               usedMemory,
                                               maxMemory));
-        
+
+				Scene scene = this.selectedScene;
+				if (scene == null) return;
+
+				Renderer renderer = scene.getRenderer();
+				if (!(renderer instanceof SwingRenderer swingRenderer)) {
+						System.out.println("No SwingRenderer found in Scene");
+						return;
+				}
+
+				int w = getWindow().getViewportWidth();
+				int h = getWindow().getViewportHeight();
+				if (w <= 0 || h <= 0) return;
+
+				if (frameBuffer == null || frameWidth != w || frameHeight != h) {
+						if (frameGraphics != null) frameGraphics.dispose();
+						frameBuffer = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+						frameGraphics = frameBuffer.createGraphics();
+						frameWidth = w;
+						frameHeight = h;
+				}
+
+				// Clear to transparent so the window's background shows through.
+				frameGraphics.setComposite(AlphaComposite.Clear);
+				frameGraphics.fillRect(0, 0, w, h);
+				frameGraphics.setComposite(AlphaComposite.SrcOver);
+
+				renderer.setWindowSize(new Vector2(w, h));
+				swingRenderer.setGraphics(frameGraphics);
+				try {
+						scene.render(w, h);
+				} catch (Exception e) {
+						e.printStackTrace();
+				}
+
+				// The window must copy this frame; it is reused next render pass.
+				getWindow().presentFrame(frameBuffer);
 		}
 
 
